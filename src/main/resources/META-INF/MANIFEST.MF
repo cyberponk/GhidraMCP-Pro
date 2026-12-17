@@ -1,0 +1,5 @@
+Manifest-Version: 1.0
+Plugin-Name: GhidraMCP-Pro
+Plugin-Version: 1.0.0
+Plugin-Author: cyberponk
+Plugin-Description: MCP server for Ghidra

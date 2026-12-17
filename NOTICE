@@ -1,0 +1,19 @@
+GhidraMCP-Pro
+Copyright 2026 cyberponk
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It is derived from, and contains code from, the following projects, both licensed under the
+Apache License, Version 2.0:
+
+  GhidraMCP
+  https://github.com/LaurieWired/GhidraMCP
+  by LaurieWired
+
+  GhidraMCP (native MCP version)
+  https://github.com/siemens-mobile-hacks/GhidraMCP
+  by the siemens-mobile-hacks contributors
+
+Ghidra is a software reverse engineering framework by the National Security Agency
+(https://github.com/NationalSecurityAgency/ghidra), licensed under the Apache License 2.0. It is not
+included in this product; the installers download it from its official releases.

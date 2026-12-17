@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ghidra-mcp-router"
+version = "1.0.0"
+description = "Runs several Ghidra projects in parallel (one Ghidra each) behind one MCP entry: per-session routing, launcher, save/close hooks"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "cyberponk" }]
+requires-python = ">=3.10"
+dependencies = ["mcp==1.30.0"]
+
+[project.urls]
+Homepage = "https://github.com/cyberponk/GhidraMCP-Pro"
+Documentation = "https://github.com/cyberponk/GhidraMCP-Pro/tree/main/docs"
+
+[project.scripts]
+ghidra-mcp = "ghidra_mcp_router.router:main"
+ghidra-ctl = "ghidra_mcp_router.ctl:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ghidra_mcp_router"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

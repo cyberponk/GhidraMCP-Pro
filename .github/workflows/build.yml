@@ -1,0 +1,111 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  router:
+    name: Router tests (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    # Windows support is covered by tests that simulate it; a real Windows runner is informational
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    defaults:
+      run:
+        working-directory: router
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - name: Test
+      run: |
+        python -m pip install -e . pytest
+        python -m pytest -q
+    - name: Build the wheel
+      if: matrix.os == 'ubuntu-latest'
+      run: python -m pip wheel --no-deps . -w ../dist
+    - uses: actions/upload-artifact@v7
+      if: matrix.os == 'ubuntu-latest'
+      with:
+        name: router
+        path: dist/*.whl
+
+  extension:
+    name: Extension for Ghidra ${{ matrix.ghidra }}
+    strategy:
+      matrix:
+        include:
+        - { ghidra: '12.1.4', jdk: '21' }
+        - { ghidra: '12.2', jdk: '25' }
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-java@v6
+      with:
+        java-version: ${{ matrix.jdk }}
+        distribution: temurin
+        cache: maven
+    - name: Download Ghidra
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download "Ghidra_${{ matrix.ghidra }}_build" --repo NationalSecurityAgency/ghidra \
+          --pattern "ghidra_${{ matrix.ghidra }}_PUBLIC_*.zip" --output ghidra.zip
+        unzip -q ghidra.zip -d "${RUNNER_TEMP}/ghidra"
+        echo "GHIDRA_HOME=$(echo "${RUNNER_TEMP}"/ghidra/ghidra_*_PUBLIC)" >> "${GITHUB_ENV}"
+    - name: Build and test
+      run: bash ./build.sh -B
+    - name: Name the package
+      run: |
+        version="$(sed -n '0,/<version>/s|.*<version>\(.*\)</version>.*|\1|p' pom.xml)"
+        mkdir dist
+        cp "target/GhidraMCP-Pro-${version}.zip" "dist/GhidraMCP-Pro-${version}-ghidra${{ matrix.ghidra }}.zip"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: extension-ghidra${{ matrix.ghidra }}
+        path: dist/*.zip
+
+  release:
+    name: Publish the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ router, extension ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        path: dist
+        merge-multiple: true
+    - name: Check that every version matches the tag
+      run: |
+        tag="${GITHUB_REF_NAME#v}"
+        pom="$(sed -n '0,/<version>/s|.*<version>\(.*\)</version>.*|\1|p' pom.xml)"
+        router="$(sed -n 's/^version = "\(.*\)"/\1/p' router/pyproject.toml)"
+        pkg="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' router/src/ghidra_mcp_router/__init__.py)"
+        runtime="$(sed -n 's/.*String VERSION = "\(.*\)";/\1/p' src/main/java/io/github/cyberponk/ghidramcp/McpRuntime.java)"
+        echo "tag $tag, pom $pom, router $router/$pkg, plugin runtime $runtime"
+        [ "$tag" = "$pom" ] && [ "$tag" = "$router" ] && [ "$tag" = "$pkg" ] && [ "$tag" = "$runtime" ]
+    - name: Assemble the release files
+      run: |
+        cp install.sh install.ps1 docs/claude-md-section.md dist/
+        cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        # release notes: this version's section of CHANGELOG.md
+        awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = index($0, "[" v "]") > 0; next} on' ../CHANGELOG.md > ../notes.md
+    - name: Publish
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create "${GITHUB_REF_NAME}" dist/* --title "GhidraMCP-Pro ${GITHUB_REF_NAME}" --notes-file notes.md

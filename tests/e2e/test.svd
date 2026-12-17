@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small STM32F1-style SVD for the apply_svd tests (derivedFrom, alternates, dim, cluster). -->
+<device schemaVersion="1.1">
+  <name>TESTF103</name>
+  <size>32</size>
+  <peripherals>
+    <peripheral>
+      <name>TIM2</name>
+      <groupName>TIM</groupName>
+      <baseAddress>0x40000000</baseAddress>
+      <interrupt><name>TIM2</name><value>28</value></interrupt>
+      <registers>
+        <register><name>CR1</name><description>control register 1</description><addressOffset>0x0</addressOffset>
+          <fields><field><name>CEN</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+                  <field><name>CKD</name><bitOffset>8</bitOffset><bitWidth>2</bitWidth></field></fields></register>
+        <register><name>SR</name><addressOffset>0x10</addressOffset></register>
+        <register><name>CCMR1_Output</name><addressOffset>0x18</addressOffset></register>
+        <register><name>CCMR1_Input</name><addressOffset>0x18</addressOffset></register>
+        <register><name>CNT</name><addressOffset>0x24</addressOffset></register>
+        <register><name>PSC</name><addressOffset>0x28</addressOffset></register>
+        <register><name>ARR</name><addressOffset>0x2C</addressOffset></register>
+        <register><dim>4</dim><dimIncrement>0x4</dimIncrement><dimIndex>1-4</dimIndex>
+          <name>CCR%s</name><addressOffset>0x34</addressOffset></register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="TIM2">
+      <name>TIM3</name>
+      <baseAddress>0x40000400</baseAddress>
+      <interrupt><name>TIM3</name><value>29</value></interrupt>
+    </peripheral>
+    <peripheral>
+      <name>BKP</name>
+      <baseAddress>0x40006C00</baseAddress>
+      <registers>
+        <register><dim>10</dim><dimIncrement>0x4</dimIncrement><name>DR[%s]</name>
+          <addressOffset>0x4</addressOffset><size>0x20</size></register>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>GPIOA</name>
+      <groupName>GPIO</groupName>
+      <baseAddress>0x40010800</baseAddress>
+      <registers>
+        <register><name>CRL</name><addressOffset>0x0</addressOffset></register>
+        <register><name>CRH</name><addressOffset>0x4</addressOffset></register>
+        <register><name>IDR</name><addressOffset>0x8</addressOffset></register>
+        <register><name>ODR</name><addressOffset>0xC</addressOffset></register>
+        <register><name>BSRR</name><addressOffset>0x10</addressOffset></register>
+        <register><name>BRR</name><addressOffset>0x14</addressOffset></register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="GPIOA">
+      <name>GPIOB</name>
+      <baseAddress>0x40010C00</baseAddress>
+    </peripheral>
+    <peripheral>
+      <name>USART1</name>
+      <groupName>USART</groupName>
+      <baseAddress>0x40013800</baseAddress>
+      <interrupt><name>USART1</name><value>37</value></interrupt>
+      <registers>
+        <register><name>SR</name><description>Status register</description><addressOffset>0x0</addressOffset>
+          <fields><field><name>TXE</name><bitOffset>7</bitOffset><bitWidth>1</bitWidth></field>
+                  <field><name>TC</name><bitOffset>6</bitOffset><bitWidth>1</bitWidth></field>
+                  <field><name>RXNE</name><bitOffset>5</bitOffset><bitWidth>1</bitWidth></field></fields></register>
+        <register><name>DR</name><addressOffset>0x4</addressOffset></register>
+        <register><name>BRR</name><addressOffset>0x8</addressOffset>
+          <fields><field><name>DIV_Mantissa</name><bitRange>[15:4]</bitRange></field>
+                  <field><name>DIV_Fraction</name><bitRange>[3:0]</bitRange></field></fields></register>
+        <register><name>CR1</name><addressOffset>0xC</addressOffset></register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="USART1">
+      <name>USART2</name>
+      <baseAddress>0x40004400</baseAddress>
+      <interrupt><name>USART2</name><value>38</value></interrupt>
+    </peripheral>
+    <peripheral>
+      <name>DMA1</name>
+      <baseAddress>0x40020000</baseAddress>
+      <interrupt><name>DMA1_Channel1</name><value>11</value></interrupt>
+      <registers>
+        <register><name>ISR</name><addressOffset>0x0</addressOffset></register>
+        <register><name>IFCR</name><addressOffset>0x4</addressOffset></register>
+        <cluster><dim>7</dim><dimIncrement>0x14</dimIncrement><dimIndex>1-7</dimIndex><name>CH%s</name>
+          <addressOffset>0x8</addressOffset>
+          <register><name>CCR</name><addressOffset>0x0</addressOffset></register>
+          <register><name>CNDTR</name><addressOffset>0x4</addressOffset></register>
+          <register><name>CPAR</name><addressOffset>0x8</addressOffset></register>
+          <register><name>CMAR</name><addressOffset>0xC</addressOffset></register>
+        </cluster>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>
