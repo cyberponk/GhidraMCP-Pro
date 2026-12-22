@@ -44,8 +44,8 @@ import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -190,8 +190,22 @@ def other_extensions(version: str) -> list[Path]:
     return [ext / n for n in OTHER_EXTENSION_NAMES if (ext / n).is_dir()]
 
 
+def access_denied(folder: Path) -> bool:
+    """True when `folder` exists but this user may not list it."""
+    try:
+        os.scandir(folder).close()
+    except PermissionError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 def extension_flavor(version: str) -> str | None:
-    """"native" (this plugin), "other" (only another Ghidra MCP plugin) or None."""
+    """"native" (this plugin), "unreadable" (installed, but this user has no access to it),
+    "other" (only another Ghidra MCP plugin) or None."""
+    if access_denied(extension_dir(version)):
+        return "unreadable"
     for jar in sorted((extension_dir(version) / "lib").glob("*.jar")):
         try:
             with zipfile.ZipFile(jar) as z:
@@ -202,10 +216,23 @@ def extension_flavor(version: str) -> str | None:
     return "other" if other_extensions(version) else None
 
 
+def locked_extension_message(version: str) -> str:
+    target = extension_dir(version)
+    msg = f"This user has no access to the installed extension folder {target}. "
+    if IS_WINDOWS:
+        return msg + (
+            "GhidraMCP-Pro 1.0.0 left it that way when it was installed from an elevated "
+            "(administrator) terminal. Restore its normal permissions from an elevated terminal: "
+            f'icacls "{target}" /reset /T')
+    return msg + "Fix its owner or permissions, or delete it, then install the extension again."
+
+
 def require_native_extension(version: str) -> None:
     flavor = extension_flavor(version)
     if flavor == "native":
         return
+    if flavor == "unreadable":
+        raise CtlError(locked_extension_message(version), 4)
     what = "no GhidraMCP-Pro extension" if flavor is None else "another Ghidra MCP plugin"
     raise CtlError(
         f"Ghidra {version} has {what} installed, not the GhidraMCP-Pro extension this ghidra-ctl "
@@ -591,9 +618,19 @@ def ghidra_env(base: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def script_command(cmd: list[str]) -> list[str] | str:
+    """`cmd` as subprocess needs it to start a Ghidra script. In a Windows batch file an unquoted
+    = , or ; separates arguments (-Djava.awt.headless=true would arrive as two), and Python only
+    quotes arguments with spaces, so quote every one."""
+    if IS_WINDOWS and cmd[0].lower().endswith(".bat"):
+        return " ".join(f'"{a}"' for a in cmd)
+    return cmd
+
+
 def spawn_detached(cmd: list[str], **kw) -> subprocess.Popen:
     """Starts a process that outlives this one (and Claude Code's process tree / job object)."""
     if IS_WINDOWS:
+        cmd = script_command(cmd)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
         try:
             return subprocess.Popen(cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB,
@@ -1028,7 +1065,7 @@ def cmd_import(args: argparse.Namespace) -> int:
     cmd = [str(home / "support" / HEADLESS), str(Path(gpr).parent), Path(gpr).stem,
            "-import", *args.files]
     say(f"Ghidra {version}: {' '.join(cmd)}")
-    rc = subprocess.call(cmd, env=ghidra_env(dict(os.environ)))
+    rc = subprocess.call(script_command(cmd), env=ghidra_env(dict(os.environ)))
     if rc == 0:
         record_pin(gpr, chosen)
         if mode:
@@ -1042,14 +1079,21 @@ def settings_dir(version: str) -> Path:
 
 
 def newest_build(version: str) -> Path:
-    """The newest GhidraMCP-Pro build for that Ghidra version in BUILDS_DIR."""
+    """The newest GhidraMCP-Pro build for that Ghidra version, in BUILDS_DIR itself or in one of
+    its release folders (GhidraMCP-Pro-<plugin version>/)."""
     def plugin_version(p: Path) -> tuple[int, ...]:
         m = re.match(re.escape(EXTENSION_NAME) + r"-(.+)-ghidra", p.name)
         return version_key(m.group(1)) if m else ()
-    builds = sorted(BUILDS_DIR.glob(BUILD_GLOB.format(version=version)),
+    pattern = BUILD_GLOB.format(version=version)
+    found = [*BUILDS_DIR.glob(pattern), *BUILDS_DIR.glob(f"{EXTENSION_NAME}-*/{pattern}")]
+    builds = sorted(found,
                     key=lambda p: (plugin_version(p), p.stat().st_mtime))
     if not builds:
-        raise CtlError(f"No {EXTENSION_NAME} build for Ghidra {version} in {BUILDS_DIR}")
+        missing = "" if BUILDS_DIR.is_dir() else " (that folder does not exist)"
+        raise CtlError(
+            f"No {EXTENSION_NAME} build for Ghidra {version} in {BUILDS_DIR}{missing}. Name the "
+            f"zip: {reg.ctl_command()} install-extension {version} <{pattern}>, or set "
+            f"GHIDRA_MCP_BUILDS to the folder that holds the builds.")
     return builds[-1]
 
 
@@ -1066,26 +1110,24 @@ def cmd_install_extension(args: argparse.Namespace) -> int:
             f"it aside.", 4)
     zip_path = Path(args.zip) if args.zip else newest_build(version)
     ext_root = settings_dir(version) / "Extensions"
-    ext_root.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".ghidramcp-", dir=ext_root.parent))
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(staging)
-    new = staging / EXTENSION_NAME
-    if not (new / "extension.properties").exists():
-        shutil.rmtree(staging, ignore_errors=True)
-        raise CtlError(f"{zip_path} does not contain {EXTENSION_NAME}/extension.properties")
     target = extension_dir(version)
-    # Move old copies out instead of overwriting files in place: a running Ghidra keeps its
-    # already-open jar, and Ghidra must not see two copies of the extension.
-    attic = reg.state_dir() / "old-extensions"
-    stamp = time.strftime('%Y%m%d-%H%M%S')
-    for old in ([target] if target.exists() else []) + others:
-        attic.mkdir(parents=True, exist_ok=True)
-        old.rename(attic / f"{old.name}-{version}-{stamp}")
-        if old != target:
-            say(f"Moved the other plugin {old} to {attic}.")
-    new.rename(target)
-    shutil.rmtree(staging, ignore_errors=True)
+    if access_denied(target):
+        raise CtlError(locked_extension_message(version))
+    ext_root.mkdir(parents=True, exist_ok=True)
+    # Not tempfile.mkdtemp: on Windows, newer Pythons give its folder a private ACL that the
+    # extension keeps when it is moved into place. Installed from an elevated terminal it then
+    # belongs to Administrators, and the user's own Ghidra can't read it.
+    staging = ext_root.parent / f".ghidramcp-{uuid.uuid4().hex[:12]}"
+    staging.mkdir()
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(staging)
+        new = staging / EXTENSION_NAME
+        if not (new / "extension.properties").exists():
+            raise CtlError(f"{zip_path} does not contain {EXTENSION_NAME}/extension.properties")
+        replace_extension(version, new, others)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     # The router serves tools/list from this cache while no Ghidra runs; after an upgrade it would
     # advertise the old plugin's tools, so drop it (the next live tools/list writes it again).
     try:
@@ -1095,6 +1137,27 @@ def cmd_install_extension(args: argparse.Namespace) -> int:
     say(f"Installed {zip_path.name} into {target}. Running Ghidra {version} instances keep the "
         f"old plugin until they restart.")
     return 0
+
+
+def replace_extension(version: str, new: Path, others: list[Path]) -> None:
+    """Move the installed copy and the `others` aside, then `new` into place."""
+    target = extension_dir(version)
+    # Move old copies out instead of overwriting files in place: a running Ghidra keeps its
+    # already-open jar, and Ghidra must not see two copies of the extension.
+    attic = reg.state_dir() / "old-extensions"
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    for old in ([target] if target.exists() else []) + others:
+        attic.mkdir(parents=True, exist_ok=True)
+        try:
+            old.rename(attic / f"{old.name}-{version}-{stamp}")
+        except PermissionError as e:
+            raise CtlError(
+                f"Can't move the installed extension {old} aside: {e.strerror or e}. If Ghidra "
+                f"{version} is running, close it and try again; otherwise check the folder's "
+                f"permissions. Nothing new was installed.") from e
+        if old != target:
+            say(f"Moved the other plugin {old} to {attic}.")
+    new.rename(target)
 
 
 # ---- Hooks ------------------------------------------------------------------------------------

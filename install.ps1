@@ -128,6 +128,30 @@ function Add-UserPath([string]$dir) {
     [Environment]::SetEnvironmentVariable('GHIDRA_MCP_PATH_REFRESH', $null, 'User')
     Write-Host "  added $dir to the user PATH (new consoles)"
 }
+function Test-ExtensionLocked([string]$dir) {
+    # GhidraMCP-Pro 1.0.0, installed from an administrator console, left the extension folder with a
+    # private ACL (SYSTEM, Administrators, OWNER RIGHTS): the user's own Ghidra can't read it
+    if (-not [IO.Directory]::Exists($dir)) { return $false }
+    try {
+        [void][IO.Directory]::GetFileSystemEntries($dir)
+        $acl = Get-Acl -LiteralPath $dir
+        $others = @(($acl.Sddl -replace '^.*?D:', '') -split '\)' | Where-Object { $_ -match ';;;' -and $_ -notmatch ';;;(SY|BA|OW)$' })
+        return ($acl.AreAccessRulesProtected -and -not $others.Count)
+    } catch { return $true }
+}
+function Repair-ExtensionAccess([string]$dir) {
+    # gives the folder the permissions of its parent again; asks for administrator rights if needed
+    try { Invoke-Native icacls $dir, '/reset', '/T', '/C', '/Q' | Out-Null } catch { }
+    if ((Test-ExtensionLocked $dir) -and $interactive) {
+        Write-Host "  This user has no access to $dir (it was installed as administrator)." -ForegroundColor Yellow
+        if (Ask-YesNo "  Restore its permissions as administrator? (Windows asks for the rights)" 0) {
+            try { Start-Process icacls.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "`"$dir`" /reset /T /C /Q" }
+            catch { Write-Warning "administrator rights not granted ($($_.Exception.Message))" }
+        }
+    }
+    if (Test-ExtensionLocked $dir) { throw "no access to $dir; run this in an administrator console, then rerun: icacls `"$dir`" /reset /T" }
+    Write-Host "  restored the permissions of $dir"
+}
 function Get-RouterProcess {
     # running programs of the MCP server: ghidra-mcp.exe / ghidra-ctl.exe in ~\.local\bin, anything
     # from its Python environments ($routerDirs), and the python processes they start. A process that
@@ -549,8 +573,13 @@ try {
     if (-not $entry) { throw "$($plugin.Name) has no GhidraMCP-Pro/lib/GhidraMCP-Pro.jar" }
     $s = $entry.Open(); try { $newSum = Get-Sha256 $s } finally { $s.Close() }
 } finally { $z.Dispose() }
+$extDir = Join-Path $settingsDir 'Extensions\GhidraMCP-Pro'
+if (Test-ExtensionLocked $extDir) {
+    if ($Check) { Need "permissions of $extDir (only administrators can read it)" }
+    else { Repair-ExtensionAccess $extDir }
+}
 $jar = Join-Path $settingsDir 'Extensions\GhidraMCP-Pro\lib\GhidraMCP-Pro.jar'
-$haveJar = Test-Path -LiteralPath $jar
+$haveJar = [IO.File]::Exists($jar)
 if ($haveJar -and (Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash -eq $newSum) {
     Write-Host "  up to date: $($plugin.Name)"
 } elseif ($Check) {

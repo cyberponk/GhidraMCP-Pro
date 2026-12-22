@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -596,3 +597,91 @@ def test_install_extension_picks_the_newest_build_and_replaces_other_on_request(
     assert not other.exists()
     assert (ctl.extension_dir("9.9") / "extension.properties").is_file()
     assert "1.10.0" in capsys.readouterr().out
+
+
+def _install_setup(tmp_path, monkeypatch):
+    monkeypatch.setenv("GHIDRA_MCP_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(ctl, "SETTINGS_ROOT", tmp_path / "settings")
+    monkeypatch.setattr(ctl, "install_dir", lambda v: tmp_path)
+    monkeypatch.setattr(ctl, "BUILDS_DIR", tmp_path / "builds")
+
+
+def _install(*argv):
+    return ctl.cmd_install_extension(ctl.build_parser().parse_args(["install-extension", *argv]))
+
+
+def test_newest_build_searches_release_folders_and_explains_a_miss(tmp_path, monkeypatch):
+    import pytest
+    _install_setup(tmp_path, monkeypatch)
+    with pytest.raises(ctl.CtlError) as e:
+        ctl.newest_build("9.9")
+    for hint in (str(tmp_path / "builds"), "does not exist", "install-extension 9.9", "GHIDRA_MCP_BUILDS"):
+        assert hint in str(e.value)
+    for v in ("1.0.0", "1.0.1"):
+        release = tmp_path / "builds" / f"GhidraMCP-Pro-{v}"
+        release.mkdir(parents=True)
+        _plugin_zip(release / f"GhidraMCP-Pro-{v}-ghidra9.9.zip")
+    assert ctl.newest_build("9.9").name == "GhidraMCP-Pro-1.0.1-ghidra9.9.zip"
+
+
+def test_extension_folder_gets_the_permissions_of_its_parent(tmp_path, monkeypatch):
+    """A private staging folder (mkdtemp) made the installed extension unreadable on Windows."""
+    import subprocess
+    _install_setup(tmp_path, monkeypatch)
+    settings = tmp_path / "settings"
+    settings.mkdir()
+    if ctl.IS_WINDOWS:
+        # pytest's own folder is private too: add an entry (Everyone) that a private ACL lacks
+        subprocess.run(["icacls", str(settings), "/grant", "*S-1-1-0:(OI)(CI)(RX)"],
+                       check=True, capture_output=True)
+    assert _install("9.9", str(_plugin_zip(tmp_path / "p.zip"))) == 0
+    target = ctl.extension_dir("9.9")
+    assert not list(target.parent.parent.glob(".ghidramcp-*"))
+    normal = target.parent / "normal"
+    normal.mkdir()
+
+    def permissions(folder):
+        if not ctl.IS_WINDOWS:
+            return folder.stat().st_mode
+        out = subprocess.run(["icacls", str(folder)], check=True, capture_output=True).stdout
+        return out.replace(os.fsencode(str(folder)), b"").split()
+    assert permissions(target) == permissions(normal)
+
+
+def test_unreadable_extension_is_reported_not_called_missing(tmp_path, monkeypatch):
+    import pytest
+    _install_setup(tmp_path, monkeypatch)
+    target = ctl.extension_dir("9.9")
+    target.mkdir(parents=True)
+    real = os.scandir
+
+    def scandir(path="."):
+        if str(path) == str(target):
+            raise PermissionError(13, "Access is denied")
+        return real(path)
+    monkeypatch.setattr(ctl.os, "scandir", scandir)
+    assert ctl.extension_flavor("9.9") == "unreadable"
+    zip_path = _plugin_zip(tmp_path / "p.zip")
+    for call in (lambda: ctl.require_native_extension("9.9"), lambda: _install("9.9", str(zip_path))):
+        with pytest.raises(ctl.CtlError) as e:
+            call()
+        assert "no access" in str(e.value) and str(target) in str(e.value)
+    assert target.is_dir()
+
+
+def test_install_that_cannot_move_the_old_copy_explains_and_cleans_up(tmp_path, monkeypatch):
+    import pytest
+    _install_setup(tmp_path, monkeypatch)
+    target = ctl.extension_dir("9.9")
+    target.mkdir(parents=True)
+    real = Path.rename
+
+    def rename(self, to):
+        if self == target:
+            raise PermissionError(13, "Access is denied")
+        return real(self, to)
+    monkeypatch.setattr(Path, "rename", rename)
+    with pytest.raises(ctl.CtlError) as e:
+        _install("9.9", str(_plugin_zip(tmp_path / "p.zip")))
+    assert "Access is denied" in str(e.value) and "Nothing new was installed" in str(e.value)
+    assert target.is_dir() and not list(target.parent.parent.glob(".ghidramcp-*"))

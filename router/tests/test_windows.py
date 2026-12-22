@@ -131,3 +131,25 @@ def test_same_path_uses_the_key(monkeypatch):
     monkeypatch.setattr(reg, "path_key", lambda p, windows=True: str(p).lower() if p else "")
     assert reg.same_path("C:\\P\\A.gpr", "c:\\p\\a.GPR")
     assert not reg.same_path("C:\\P\\A.gpr", None)
+
+
+def test_batch_launcher_arguments_are_all_quoted(monkeypatch):
+    cmd = ["C:\\g\\support\\launch.bat", "", "-Djava.awt.headless=true"]
+    monkeypatch.setattr(ctl, "IS_WINDOWS", True)
+    assert ctl.script_command(cmd) == '"C:\\g\\support\\launch.bat" "" "-Djava.awt.headless=true"'
+    assert ctl.script_command(["python.exe", "a=b"]) == ["python.exe", "a=b"]
+    monkeypatch.setattr(ctl, "IS_WINDOWS", False)
+    assert ctl.script_command(cmd) == cmd
+
+
+@pytest.mark.skipif(os.name != "nt", reason="runs a batch file")
+def test_batch_file_receives_the_server_command_unsplit(tmp_path):
+    """Ghidra's launch.bat reads its arguments with %1 and SHIFT, like this one."""
+    home = tmp_path / "ghidra a=b"
+    (home / "support").mkdir(parents=True)
+    (home / "support" / "launch.bat").write_text(
+        "@echo off\n:next\nset ARG=%1\nif not defined ARG exit /b 0\necho [%~1]\nshift\ngoto next\n")
+    cmd = ctl.server_command(home, "C:\\p q\\a=b;c,d\\P.gpr", 8090, 1536)
+    proc = ctl.spawn_detached(cmd, stdout=subprocess.PIPE, text=True)
+    out, _ = proc.communicate(timeout=30)
+    assert out.splitlines() == [f"[{a}]" for a in cmd[1:]]

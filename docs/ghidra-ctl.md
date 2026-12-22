@@ -177,7 +177,7 @@ once, running ones at their next tool list. The plugin is not changed.
 | `GHIDRA_GUI_MIN_FREE_MB`, `GHIDRA_HEADLESS_MIN_FREE_MB` | `1500`, `2500` | free RAM needed to start another Ghidra |
 | `GHIDRA_APP_SETTINGS_DIR` | | a separate Ghidra settings folder for the Ghidra that `ghidra-ctl` starts (its own extensions and preferences). Like Ghidra, `ghidra-ctl` uses `<dir>/ghidra/` inside your home folder and `<dir>/<user>-ghidra/` outside it; the same rule applies to `XDG_CONFIG_HOME` |
 | `GHIDRA_MCP_STATE_DIR` | `~/.local/state/ghidra-mcp` | instances, session bindings, pins, logs, usage |
-| `GHIDRA_MCP_BUILDS` | `<tools>/GhidraMCP-builds` | where `install-extension` looks for builds when given no zip |
+| `GHIDRA_MCP_BUILDS` | `<tools>/GhidraMCP-builds` | where `install-extension` looks for builds when given no zip: the folder itself and its `GhidraMCP-Pro-<version>/` subfolders |
 | `GHIDRA_MCP_CALL_TIMEOUT` | `600` | seconds the router waits for one tool call |
 | `GHIDRA_MCP_MAX_ANSWER` | `40000` | longest answer in characters (0 = no limit) |
 | `GHIDRA_MCP_OUTPUT_DIRS` | | extra folders `output_file` may write to (`:`-separated, `;` on Windows) |
