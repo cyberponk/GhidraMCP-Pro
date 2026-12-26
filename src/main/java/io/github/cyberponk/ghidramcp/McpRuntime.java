@@ -24,7 +24,7 @@ import ghidra.util.Msg;
  */
 final class McpRuntime {
 
-    static final String VERSION = "1.0.1";
+    static final String VERSION = "1.0.2";
 
     private static McpRuntime instance;
     private static final Set<Object> owners = new LinkedHashSet<>();

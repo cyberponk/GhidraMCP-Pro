@@ -2,6 +2,12 @@
 
 All notable changes to GhidraMCP-Pro. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.0.2] - 2026-12-26
+
+- The CLAUDE.md section heading "Save before every answer" is now "Save before the final answer",
+  matching what it asks: save once, before the final answer of a job that changed anything.
+  The installers replace the section on update.
+
 ## [1.0.1] - 2026-12-22
 
 - Headless Ghidra now starts on Windows: `ghidra-ctl open`/`load` failed with

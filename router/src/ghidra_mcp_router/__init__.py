@@ -1,3 +1,3 @@
 """Router and launcher for running several Ghidra projects (one Ghidra each) with GhidraMCP."""
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"

@@ -20,7 +20,7 @@ Use this whenever a task needs Ghidra: decompiling, renaming, commenting, retypi
 - Triage with `function_summary` (many functions per call, no decompiling), decompile several with `decompile_batch`, and use `compact`/`match` on long `decompile_function` output.
 - Pass `output_file` to write a big answer to a file instead of the reply, `limit` to cap it, and `since_last` where offered.
 
-## Save before every answer
+## Save before the final answer
 - Before the final answer of a job that changed anything in Ghidra, call `save_program` (`all=true`) and report the result: `saved`/`unchanged` are fine, any failure must be reported. A Stop hook also saves after every reply, as a safety net.
 
 ## Closing
